@@ -141,7 +141,7 @@ type Props = {
 type Proposal = {
   brief: WebsitesBuilderBrief;
   tokens: WebDesignTokens;
-  source: "AI" | "FALLBACK";
+  source: "AI" | "FALLBACK" | "DIRECT" | "IMPORT";
 };
 
 const PROJECT_KEY =
@@ -181,6 +181,8 @@ export default function WebsitesBuilderWorkspace({
   const [selectedLocalTool, setSelectedLocalTool] =
     useState<LocalWebsiteTool | null>(null);
   const [selectedCanvasBlockId, setSelectedCanvasBlockId] = useState<string | null>(null);
+
+  const [generationMode, setGenerationMode] = useState<"direct" | "ai">("direct");
 
   const [prompt, setPrompt] =
     useState("");
@@ -391,7 +393,7 @@ export default function WebsitesBuilderWorkspace({
   }, [canvasBlocks, websiteProject, activePageId]);
 
   const active =
-    applied || proposal;
+    proposal || applied;
 
   const verification =
     useMemo(() => {
@@ -442,6 +444,13 @@ export default function WebsitesBuilderWorkspace({
       createDesignTokens(
         fallbackBrief.designLanguage
       );
+
+    if (generationMode === "direct") {
+      setProposal({ brief: fallbackBrief, tokens: fallbackTokens, source: "DIRECT" });
+      setNotice("Propuesta local lista para revisión. Sin solicitudes IA ni consumo DBX.");
+      setLoading(false);
+      return;
+    }
 
     try {
       const response =
@@ -731,6 +740,17 @@ export default function WebsitesBuilderWorkspace({
               </select>
             </label>
 
+            <label className="mt-3 block">
+              <span className="mb-2 block text-[9px] font-bold uppercase tracking-[.14em] text-slate-500">Modo de creación</span>
+              <select className="db-select p-3 text-xs" value={generationMode} disabled={loading}
+                onChange={(event) => setGenerationMode(event.target.value === "ai" ? "ai" : "direct")}>
+                <option value="direct">Direct · 0 DBX · local</option>
+                <option value="ai">IA · proveedor configurado</option>
+              </select>
+              <p className="mt-2 text-[10px] text-slate-500">{generationMode === "direct"
+                ? "Generación determinista y edición visual sin modelo."
+                : "Puede consumir cuota del proveedor. Sin cobro DBX implementado."}</p>
+            </label>
             <button
               type="button"
               disabled={loading}
@@ -748,7 +768,7 @@ export default function WebsitesBuilderWorkspace({
                 <Sparkles size={15} />
               )}
 
-              Generate direction
+              {generationMode === "direct" ? "Generar propuesta local" : "Solicitar propuesta IA"}
             </button>
 
             {notice && (
@@ -1363,6 +1383,18 @@ export default function WebsitesBuilderWorkspace({
           project={websiteProject}
           pageId={activePageId}
           blocks={canvasBlocks}
+          onImportProject={(project) => {
+            const home = getWebsiteHomePage(project);
+            const imported: Proposal = { brief: project.brief, tokens: project.designTokens, source: "IMPORT" };
+            setProposal(null);
+            setApplied(imported);
+            setWebsiteProject(project);
+            setKind(project.kind);
+            setLanguage(project.brief.designLanguage);
+            setActivePageId(home.id);
+            setCanvasBlocks(websiteProjectToCanvasBlocks(project, home.id));
+            try { localStorage.setItem(PROJECT_KEY, JSON.stringify(imported)); } catch { setNotice("No se pudo guardar el proyecto."); }
+          }}
           onSeoChange={updateHomeSeo}
           onInsertMedia={insertLocalMedia}
           onFaviconChange={(dataUrl) => {

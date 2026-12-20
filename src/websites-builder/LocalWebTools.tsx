@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { parseWebsiteExport } from "./ProjectImport";
 import { Download, X } from "lucide-react";
 import { getWebsiteHomePage, type WebCanvasBlockSeed, type WebsiteProject } from "../WebsitesBuilderModel";
 import { createSvgIconMarkup, createWebsiteExport, createWebsitePageHtml, createWebsiteProjectPreviewHtml, getContrastRatio, LOCAL_WEBSITE_ICONS, type LocalWebsiteTool } from "./LocalWebToolsModel";
@@ -15,6 +16,7 @@ type Props = {
   onFaviconChange: (dataUrl: string) => void;
   onApplyContrast: (foreground: string, background: string) => void;
   onClose: () => void;
+  onImportProject: (project: WebsiteProject) => void;
 };
 
 const TOOL_TITLE: Record<LocalWebsiteTool, string> = {
@@ -122,7 +124,7 @@ function MediaAltEditor({ selectedImage, onUpdate }: { selectedImage: NonNullabl
   </div>;
 }
 
-export default function LocalWebTools({ tool, project, pageId, blocks, onSeoChange, onInsertMedia, onFaviconChange, onApplyContrast, selectedImage, onUpdateMediaAlt, onClose }: Props) {
+export default function LocalWebTools({ tool, project, pageId, blocks, onSeoChange, onInsertMedia, onFaviconChange, onApplyContrast, selectedImage, onUpdateMediaAlt, onClose, onImportProject }: Props) {
   const [foreground, setForeground] = useState(project?.designTokens.foreground ?? "#17375b");
   const [background, setBackground] = useState(project?.designTokens.background ?? "#ffffff");
   const [iconId, setIconId] = useState<string>(LOCAL_WEBSITE_ICONS[0].id);
@@ -145,6 +147,21 @@ export default function LocalWebTools({ tool, project, pageId, blocks, onSeoChan
     const payload = createWebsiteExport(project, blocks);
     downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), "digitalboost-website-project.json");
     setNotice("Exportación JSON generada en este dispositivo.");
+  }
+
+  async function importProject(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      if (file.size > 12_000_000) throw new Error("Archivo demasiado grande (máximo 12 MB).");
+      const imported = parseWebsiteExport(await file.text());
+      if (project && !window.confirm("Importar reemplaza el proyecto activo local. Exportalo primero si querés conservarlo. ¿Continuar?")) return;
+      onImportProject(imported);
+      setNotice("Proyecto importado como borrador local.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "No se pudo importar el proyecto.");
+    }
   }
 
   function exportPageHtml() {
@@ -218,6 +235,7 @@ export default function LocalWebTools({ tool, project, pageId, blocks, onSeoChan
           <button type="button" className="db-tool-primary" disabled={!project || !project.pages.length} onClick={exportMultipagePreview}><Download size={15}/> Descargar sitio multipágina</button>
           <button type="button" className="db-tool-primary" disabled={!project || !page} onClick={exportPageHtml}><Download size={15}/> Descargar HTML de esta página</button>
           <button type="button" className="db-tool-secondary" onClick={exportProject}><Download size={15}/> Descargar proyecto JSON</button>
+          <label className="db-tool-label">Importar JSON de OriginX<input type="file" accept=".json,application/json" onChange={importProject} /></label>
         </div>
         {notice && <div className="db-tool-message" role="status">{notice}</div>}
       </div>}
