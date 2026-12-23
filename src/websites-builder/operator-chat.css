@@ -1,0 +1,8 @@
+.ox-operator-chat { overflow-wrap:anywhere; }
+.ox-chat-log { display:flex; flex-direction:column; gap:8px; max-height:320px; overflow-y:auto; }
+.ox-chat-message { border:1px solid #d9e8f7; border-radius:12px; padding:9px; font-size:12px; white-space:pre-wrap; }
+.ox-chat-message.user { background:#e8f4ff; margin-left:12px; }
+.ox-chat-message.operator { background:white; margin-right:12px; }
+.ox-chat-pending { border:1px solid #91c9fa; border-radius:12px; background:#f0f8ff; padding:10px; overflow-wrap:anywhere; max-height:320px; overflow:auto; }
+.ox-chat-example { background:#f7fbff; border:1px solid #d9e8f7; border-radius:8px; font-size:10px; padding:5px; text-align:left; }
+.ox-operator-chat button:disabled { opacity:.45; cursor:not-allowed; }

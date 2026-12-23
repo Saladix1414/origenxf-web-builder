@@ -12,7 +12,6 @@ import {
   CircleAlert,
   FileText,
   LayoutGrid,
-  Loader2,
   Monitor,
   Palette,
   Search,
@@ -22,6 +21,10 @@ import {
 } from "lucide-react";
 
 import WebsitesBuilderCanvas from "./WebsitesBuilderCanvas";
+import { createLocalProposal } from "./websites-builder/LocalProposal";
+import { SITE_PROFILES, type SiteProfile, type ConcreteProfile } from "./websites-builder/ComponentEngine";
+import OperatorPanel from "./websites-builder/OperatorPanel";
+import "./websites-builder/operator-chat.css";
 import LocalWebTools from "./websites-builder/LocalWebTools";
 import type { LocalWebsiteTool } from "./websites-builder/LocalWebToolsModel";
 import { applyContrastColorsToBlocks, updateLocalImageAlt, upsertLocalMediaBlock } from "./websites-builder/LocalWebToolsModel";
@@ -34,8 +37,6 @@ import {
   WEB_DESIGN_LANGUAGES,
   briefToBuilderBlocks,
   createDesignTokens,
-  createFallbackBrief,
-  normalizeBrief,
   verifyWebsitesBuilderProject,
   type WebsitesBuilderBrief,
   type WebsitesBuilderKind,
@@ -142,6 +143,8 @@ type Proposal = {
   brief: WebsitesBuilderBrief;
   tokens: WebDesignTokens;
   source: "AI" | "FALLBACK" | "DIRECT" | "IMPORT";
+  profile?: ConcreteProfile;
+  blocks?: WebCanvasBlockSeed[];
 };
 
 const PROJECT_KEY =
@@ -157,6 +160,7 @@ const ACTIVE_PAGE_KEY =
 
 const railItems = [
   ["build", LayoutGrid, "Build"],
+  ["agent", Sparkles, "Agent"],
   ["pages", FileText, "Pages"],
   ["styles", Palette, "Styles"],
   ["seo", Search, "SEO"],
@@ -182,7 +186,6 @@ export default function WebsitesBuilderWorkspace({
     useState<LocalWebsiteTool | null>(null);
   const [selectedCanvasBlockId, setSelectedCanvasBlockId] = useState<string | null>(null);
 
-  const [generationMode, setGenerationMode] = useState<"direct" | "ai">("direct");
 
   const [prompt, setPrompt] =
     useState("");
@@ -191,6 +194,8 @@ export default function WebsitesBuilderWorkspace({
     useState<WebDesignLanguage>(
       "Soft Precision"
     );
+
+  const [siteProfile, setSiteProfile] = useState<SiteProfile>("auto");
 
   const [proposal, setProposal] =
     useState<Proposal | null>(null);
@@ -226,7 +231,7 @@ export default function WebsitesBuilderWorkspace({
         if (!savedProposal) return null;
         const parsedProposal = JSON.parse(savedProposal) as Proposal;
         return parsedProposal?.brief && parsedProposal?.tokens
-          ? createWebsiteProjectFromBrief(parsedProposal.brief, parsedProposal.tokens)
+          ? updateWebsiteProjectFromCanvas(createWebsiteProjectFromBrief(parsedProposal.brief, parsedProposal.tokens), parsedProposal.blocks ?? briefToBuilderBlocks(parsedProposal.brief, parsedProposal.tokens))
           : null;
       } catch {
         return null;
@@ -271,8 +276,6 @@ export default function WebsitesBuilderWorkspace({
     }
   });
 
-  const [loading, setLoading] =
-    useState(false);
 
   const [notice, setNotice] =
     useState("");
@@ -422,107 +425,20 @@ export default function WebsitesBuilderWorkspace({
   const currentPage = websiteProject?.pages.find((page) => page.id === activePageId)
     ?? (websiteProject ? getWebsiteHomePage(websiteProject) : null);
 
-  async function generateProposal() {
-    if (!prompt.trim()) {
-      setNotice(
-        "Escribí primero la intención del sitio."
-      );
-      return;
-    }
-
-    setLoading(true);
-    setNotice("");
-
-    const fallbackBrief =
-      createFallbackBrief(
-        prompt,
-        kind,
-        language
-      );
-
-    const fallbackTokens =
-      createDesignTokens(
-        fallbackBrief.designLanguage
-      );
-
-    if (generationMode === "direct") {
-      setProposal({ brief: fallbackBrief, tokens: fallbackTokens, source: "DIRECT" });
-      setNotice("Propuesta local lista para revisión. Sin solicitudes IA ni consumo DBX.");
-      setLoading(false);
-      return;
-    }
-
+  function generateProposal() {
     try {
-      const response =
-        await fetch(
-          "/api/websites-builder/brief",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-            body: JSON.stringify({
-              prompt,
-              kind,
-              preferredDesignLanguage:
-                language,
-            }),
-          }
-        );
-
-      if (!response.ok)
-        throw new Error(
-          String(response.status)
-        );
-
-      const data =
-        await response.json();
-
-      const brief =
-        normalizeBrief(
-          data.brief,
-          fallbackBrief
-        );
-
-      setProposal({
-        brief,
-        tokens:
-          data.tokens &&
-          typeof data.tokens ===
-            "object"
-            ? {
-                ...createDesignTokens(
-                  brief.designLanguage
-                ),
-                ...data.tokens,
-              }
-            : fallbackTokens,
-        source: "AI",
-      });
-
-      setNotice(
-        "Propuesta lista para revisión."
-      );
-    } catch {
-      setProposal({
-        brief: fallbackBrief,
-        tokens: fallbackTokens,
-        source: "FALLBACK",
-      });
-
-      setNotice(
-        "IA no disponible. Se usó un fallback determinista."
-      );
-    } finally {
-      setLoading(false);
+      setProposal(createLocalProposal(prompt, kind, language, siteProfile));
+      setNotice("Propuesta local lista para revisión.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "No se pudo crear la propuesta.");
     }
   }
 
   function applyProposal() {
     if (!proposal) return;
 
-    const blocks =
+    if ((websiteProject || canvasBlocks.length) && !window.confirm("Esto reemplazará el proyecto actual. Exportá su JSON antes si querés conservarlo. ¿Aplicar nueva propuesta?")) return;
+    const blocks = proposal.blocks ??
       briefToBuilderBlocks(
         proposal.brief,
         proposal.tokens
@@ -531,10 +447,10 @@ export default function WebsitesBuilderWorkspace({
     setApplied(proposal);
     setCanvasBlocks(blocks);
 
-    const project = createWebsiteProjectFromBrief(
+    const project = updateWebsiteProjectFromCanvas(createWebsiteProjectFromBrief(
       proposal.brief,
       proposal.tokens
-    );
+    ), blocks);
     setWebsiteProject(project);
     setActivePageId(getWebsiteHomePage(project).id);
 
@@ -649,6 +565,9 @@ export default function WebsitesBuilderWorkspace({
         </nav>
 
         <aside className="db-operator">
+          <div hidden={activeTool !== "agent"}>
+            <OperatorPanel pageId={websiteProject ? activePageId : ""} selectedId={selectedCanvasBlockId} blocks={canvasBlocks} onChange={handleCanvasBlocksChange} />
+          </div>
           {activeTool === "build" && (
             <>
           <section className="db-panel p-4">
@@ -664,7 +583,7 @@ export default function WebsitesBuilderWorkspace({
                   </div>
 
                   <div className="db-kicker mt-1">
-                    AI direction
+                    Motor propio
                   </div>
                 </div>
               </div>
@@ -710,9 +629,10 @@ export default function WebsitesBuilderWorkspace({
                     event.target.value
                   )
                 }
-                placeholder="Describe la marca, audiencia, oferta, objetivo y sensación visual..."
+                placeholder="Marca: ...; Oferta: ...; Público: ...; CTA: ..."
                 className="db-input resize-none p-3 text-xs leading-relaxed"
               />
+              <small className="mt-1 block text-[9px] text-slate-500">Opcional: Elementos: Nombre | descripción || Nombre | descripción</small>
             </label>
 
             <label className="mt-3 block">
@@ -741,34 +661,20 @@ export default function WebsitesBuilderWorkspace({
             </label>
 
             <label className="mt-3 block">
-              <span className="mb-2 block text-[9px] font-bold uppercase tracking-[.14em] text-slate-500">Modo de creación</span>
-              <select className="db-select p-3 text-xs" value={generationMode} disabled={loading}
-                onChange={(event) => setGenerationMode(event.target.value === "ai" ? "ai" : "direct")}>
-                <option value="direct">Direct · 0 DBX · local</option>
-                <option value="ai">IA · proveedor configurado</option>
+              <span className="mb-2 block text-[9px] font-bold uppercase tracking-[.14em] text-slate-500">Tipo de sitio</span>
+              <select value={siteProfile} onChange={event=>setSiteProfile(event.target.value as SiteProfile)} className="db-select p-3 text-xs">
+                {Object.entries(SITE_PROFILES).map(([value,label])=><option key={value} value={value}>{label}</option>)}
               </select>
-              <p className="mt-2 text-[10px] text-slate-500">{generationMode === "direct"
-                ? "Generación determinista y edición visual sin modelo."
-                : "Puede consumir cuota del proveedor. Sin cobro DBX implementado."}</p>
             </label>
+
             <button
               type="button"
-              disabled={loading}
-              onClick={
-                generateProposal
-              }
+              disabled={!prompt.trim()}
+              onClick={generateProposal}
               className="db-primary mt-4 flex w-full items-center justify-center gap-2 px-4 py-3 text-xs disabled:opacity-50"
             >
-              {loading ? (
-                <Loader2
-                  size={15}
-                  className="animate-spin"
-                />
-              ) : (
-                <Sparkles size={15} />
-              )}
-
-              {generationMode === "direct" ? "Generar propuesta local" : "Solicitar propuesta IA"}
+              <Sparkles size={15} />
+              Generar propuesta
             </button>
 
             {notice && (
@@ -825,7 +731,7 @@ export default function WebsitesBuilderWorkspace({
                   </div>
 
                   <div className="mt-1 text-[9px] font-bold uppercase tracking-wider text-[#e8ff2f]">
-                    {active.source}
+                    {active.source === "IMPORT" ? "IMPORTADO" : active.source === "AI" ? "HISTÓRICO" : "LOCAL"}
                   </div>
                 </div>
 
@@ -853,6 +759,13 @@ export default function WebsitesBuilderWorkspace({
                 </div>
               </div>
 
+              {proposal?.blocks && (
+                <div className="mt-3 text-[11px]">
+                  <strong>{proposal.profile ? SITE_PROFILES[proposal.profile] : "Estructura"} · {proposal.blocks.length} secciones</strong>
+                  <ol className="mt-2 list-decimal space-y-1 pl-4">{proposal.blocks.map(block=><li key={block.id}>{block.label}</li>)}</ol>
+                  <p className="mt-2 text-slate-500">Completá los textos de ejemplo antes de publicar.</p>
+                </div>
+              )}
               {proposal && (
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <button

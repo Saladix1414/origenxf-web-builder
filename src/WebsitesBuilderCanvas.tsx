@@ -1,5 +1,7 @@
 import "./website-builder-v2-light.css";
 import "./websites-builder/websites-builder-canvas.css";
+import ComponentContent from "./websites-builder/ComponentContent";
+import { COMPONENT_PRESETS } from "./websites-builder/ComponentEngine";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { WebDesignTokens } from "./WebsitesBuilderModel";
 import {
@@ -138,6 +140,7 @@ const blockLibrary: Array<{
   description: string;
   category: Exclude<BlockCategory, "All">;
   icon: React.ElementType;
+  preset?: string;
 }> = [
   {
     type: "hero",
@@ -195,6 +198,10 @@ const blockLibrary: Array<{
     category: "Structure",
     icon: Layout,
   },
+  ...COMPONENT_PRESETS.map(preset => ({
+    type: preset.type, label: preset.label, description: "Sección editable",
+    category: "Content" as const, icon: Layout, preset: preset.id,
+  })),
 ];
 
 function createBlock(type: BlockType, index: number, tokens?: WebDesignTokens): BuilderBlock {
@@ -457,8 +464,10 @@ export default function WebsitesBuilderCanvas({
     );
   };
 
-  const addBlock = (type: BlockType) => {
+  const addBlock = (type: BlockType, preset?: string) => {
     const block = createBlock(type, blocks.length, designTokens);
+    const template = COMPONENT_PRESETS.find(item=>item.id===preset);
+    if (template) { block.label=template.label; block.text=template.text; }
     commit([...blocks, block]);
     setSelectedId(block.id);
   };
@@ -564,7 +573,7 @@ export default function WebsitesBuilderCanvas({
                   {block.text}
                 </button>
               ) : (
-                block.text
+                <ComponentContent block={block} />
               )}
             </div>
           ))}
@@ -766,14 +775,14 @@ export default function WebsitesBuilderCanvas({
 
                       return (
                         <button
-                          key={item.type}
+                          key={item.preset ?? item.type}
                           type="button"
                           data-section={
                             item.type
                           }
                           onClick={() => {
                             addBlock(
-                              item.type
+                              item.type, item.preset
                             );
                             setLibraryOpen(
                               false
@@ -885,15 +894,7 @@ export default function WebsitesBuilderCanvas({
                           {block.text}
                         </button>
                       ) : (
-                        <div
-                          className={
-                            block.type === "hero"
-                              ? "font-bold tracking-tight"
-                              : ""
-                          }
-                        >
-                          {block.text}
-                        </div>
+                        <ComponentContent block={block} />
                       )}
                     </div>
 
@@ -1024,6 +1025,7 @@ export default function WebsitesBuilderCanvas({
                   rows={4}
                   className="db-canvas-control w-full resize-none rounded-xl px-3 py-2 text-xs"
                 />
+                {(selectedBlock.type === "features" || selectedBlock.type === "products") && <small className="mt-1 block text-[9px] text-slate-500">Primera línea: título. Después, una tarjeta por línea: Nombre | descripción.</small>}
               </label>
 
               <label className="block">

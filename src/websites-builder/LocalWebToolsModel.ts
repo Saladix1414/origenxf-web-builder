@@ -1,3 +1,4 @@
+import { getComponentContent, COMPONENT_CSS } from "./ComponentEngine.ts";
 import { websiteProjectToCanvasBlocks, type WebCanvasBlockSeed, type WebsiteProject } from "../WebsitesBuilderModel.ts";
 
 export type LocalWebsiteTool =
@@ -135,6 +136,14 @@ function safeMediaDataUrl(value: string | undefined): string | null {
   return value && /^data:image\/(?:png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/]+=*$/.test(value) ? value : null;
 }
 
+function renderComponentText(block: WebCanvasBlockSeed): string {
+  const content = getComponentContent(block);
+  if (content.kind === "plain") return escapeHtml(content.text);
+  const title = '<h2 class="ox-component-title">' + escapeHtml(content.title) + '</h2>';
+  if (content.kind === "hero") return title + '<p class="ox-component-description">' + escapeHtml(content.description) + '</p>';
+  return title + '<div class="ox-component-grid">' + content.items.map(item => '<article class="ox-component-card"><h3>' + escapeHtml(item.title) + '</h3><p>' + escapeHtml(item.description) + '</p></article>').join("") + '</div>';
+}
+
 function renderHtmlBlocks(blocks: WebCanvasBlockSeed[], tokens: WebsiteProject["designTokens"]): string {
   const surface = safeColor(tokens.surface, "#ffffff");
   const foreground = safeColor(tokens.foreground, "#0f172a");
@@ -153,7 +162,7 @@ function renderHtmlBlocks(blocks: WebCanvasBlockSeed[], tokens: WebsiteProject["
     const isButton = block.type === "button";
     const className = isButton ? "content-block content-cta" : "content-block";
     const media = block.type === "image" ? safeMediaDataUrl(block.mediaDataUrl) : null;
-    const body = media ? '<img src="' + media + '" alt="' + escapeHtml(block.mediaAlt || block.text || block.label) + '" style="display:block;max-width:100%;max-height:640px;height:auto;object-fit:contain;margin:auto">' : escapeHtml(block.text);
+    const body = media ? '<img src="' + media + '" alt="' + escapeHtml(block.mediaAlt || block.text || block.label) + '" style="display:block;max-width:100%;max-height:640px;height:auto;object-fit:contain;margin:auto">' : renderComponentText(block);
     return '<section class="' + className + '" aria-label="' + escapeHtml(block.label) + '" style="background:' + (isButton ? accent : blockBackground) + ';color:' + (isButton ? accentForeground : blockColor) + ';font-size:' + fontSize + 'px;text-align:' + align + ';padding:' + paddingY + 'px ' + paddingX + 'px;border-radius:' + blockRadius + 'px">' + body + '</section>';
   }).join("\n");
 }
@@ -189,6 +198,7 @@ export function createWebsitePageHtml(
     ...(safeMediaDataUrl(project.faviconDataUrl) ? ['  <link rel="icon" href="' + safeMediaDataUrl(project.faviconDataUrl) + '">'] : []),
     "  <title>" + title + "</title>",
     "  <style>",
+    COMPONENT_CSS,
     "    *{box-sizing:border-box}body{margin:0;background:" + background + ";color:" + foreground + ';font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}',
     "    header,main,footer{width:min(calc(100% - 40px)," + container + "px);margin-inline:auto}",
     "    header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:24px 0;border-bottom:1px solid " + safeColor(tokens.border, "#e2e8f0") + "}",
@@ -245,6 +255,7 @@ export function createWebsiteProjectPreviewHtml(project: WebsiteProject): { file
     ...(safeMediaDataUrl(project.faviconDataUrl) ? ['  <link rel="icon" href="' + safeMediaDataUrl(project.faviconDataUrl) + '">'] : []),
     "  <title>" + initialTitle + " · " + escapeHtml(project.name) + "</title>",
     "  <style>",
+    COMPONENT_CSS,
     "    *{box-sizing:border-box}body{margin:0;background:" + background + ";color:" + foreground + ';font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}',
     "    .site-header,.site-main,.site-footer{width:min(calc(100% - 40px)," + container + "px);margin-inline:auto}",
     "    .site-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;padding:20px 0;border-bottom:1px solid " + border + "}",
